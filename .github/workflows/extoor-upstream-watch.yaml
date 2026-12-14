@@ -1,0 +1,97 @@
+# extoor fork: daily check whether our own image can be dropped for upstream's, and whether ours got new CVEs.
+#   - a new upstream release: does it contain the metrics deadlock fix (veloxpack/csi-driver-rclone#120)?
+#     yes and its image has no HIGH / CRITICAL: switch back to upstream; otherwise rebuild ours on top of it;
+#   - our image (OUR_IMAGE) is scanned with trivy: a new HIGH / CRITICAL makes the run red.
+# Red run = something to do; the step summary says what.
+name: extoor upstream watch
+
+on:
+  schedule:
+    - cron: '23 6 * * *'   # daily 06:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  UPSTREAM: veloxpack/csi-driver-rclone
+  FIX_PR: '120'
+  # the upstream release our image is built from, and our image (update both after a rebuild)
+  BASE_TAG: v0.5.1
+  OUR_IMAGE: ghcr.io/extoor/csi-driver-rclone:v0.5.1-metrics-lock-r2
+
+jobs:
+  upstream:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Upstream release and the fix
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          latest=$(gh release view -R "$UPSTREAM" --json tagName -q .tagName)
+          pr=$(gh pr view "$FIX_PR" -R "$UPSTREAM" --json state,mergeCommit -q '"\(.state) \(.mergeCommit.oid // "")"')
+          state=${pr%% *} merge=${pr#* }
+          {
+            echo "### Upstream"
+            echo "- latest release: \`$latest\` (ours is built from \`$BASE_TAG\`)"
+            echo "- fix PR #$FIX_PR: $state"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "latest=$latest" >> "$GITHUB_ENV"
+          [ "$latest" = "$BASE_TAG" ] && exit 0
+          [ "$(printf '%s\n%s\n' "$BASE_TAG" "$latest" | sort -V | tail -n 1)" = "$latest" ] || exit 0
+          included=no
+          if [ "$state" = MERGED ] && [ -n "$merge" ]; then
+            status=$(gh api "repos/$UPSTREAM/compare/$merge...$latest" -q .status)
+            case $status in ahead|identical) included=yes ;; esac
+          fi
+          echo "included=$included" >> "$GITHUB_ENV"
+          echo "- fix in \`$latest\`: **$included**" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Scan the upstream image of a newer release
+        if: env.included != ''
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db:2
+        with:
+          image-ref: ghcr.io/${{ env.UPSTREAM }}:${{ env.latest }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          format: table
+          output: upstream-scan.txt
+          exit-code: '0'
+          version: v0.77.0
+
+      - name: What to do
+        if: env.included != ''
+        run: |
+          set -euo pipefail
+          total=$(grep -Eo 'Total: [0-9]+' upstream-scan.txt | awk '{s += $2} END {print s + 0}')
+          echo "- HIGH / CRITICAL in upstream \`$latest\`: $total" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$included" = yes ] && [ "$total" -eq 0 ]; then
+            msg="upstream $latest has the fix and a clean image: drop our image (kube-cluster addons/rclone, image.rclone) and use upstream"
+          elif [ "$included" = yes ]; then
+            msg="upstream $latest has the fix but $total HIGH / CRITICAL: rebuild ours from $latest (dependency and base fixes only)"
+          else
+            msg="upstream $latest is out without the fix: cherry-pick it onto $latest, rebuild as $latest-metrics-lock"
+          fi
+          echo "**$msg**" >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=upstream changed::$msg"
+          exit 1
+
+  ours:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Scan our image (fails on HIGH / CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db:2
+        with:
+          image-ref: ${{ env.OUR_IMAGE }}
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          format: table
+          exit-code: '1'
+          version: v0.77.0
