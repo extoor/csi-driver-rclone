@@ -60,6 +60,34 @@ jobs:
             org.opencontainers.image.description=CSI Rclone Driver for Kubernetes - Mount cloud storage as persistent volumes
             org.opencontainers.image.vendor=VeloxPack
 
+      # extoor fork: no image with a known HIGH / CRITICAL vulnerability is pushed. The amd64 image is built
+      # and scanned first (the push below reuses its cache); arm64 has the same packages and modules
+      - name: Build the image for the vulnerability scan
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: scan/csi-driver-rclone:ci
+          cache-from: type=gha
+          provenance: false
+          sbom: false
+
+      - name: Scan the image (fails on HIGH / CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db:2
+        with:
+          image-ref: scan/csi-driver-rclone:ci
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: false
+          format: table
+          exit-code: '1'
+          version: v0.77.0
+
       - name: Build and push Docker image
         id: push
         uses: docker/build-push-action@v6

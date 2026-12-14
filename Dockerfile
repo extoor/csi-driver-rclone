@@ -13,7 +13,8 @@
 # limitations under the License.
 
 # Build the manager binary
-FROM golang:1.27.3 AS builder
+# Go 1.27.5: fixes of net/http, mime/multipart and encoding/json (govulncheck)
+FROM golang:1.27.5-alpine3.25@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS builder
 ARG TARGETOS
 ARG TARGETARCH
 ARG RCLONE_BACKEND_MODE=all
@@ -53,13 +54,14 @@ RUN RCLONE_VERSION=$(grep "github.com/rclone/rclone" go.mod | awk '{print $2}' |
     -o rcloneplugin \
     cmd/rcloneplugin/main.go
 
-# Use alpine as base image to package the rcloneplugin binary with rclone
-FROM registry.k8s.io/build-image/debian-base:bookworm-v1.0.9
+# Alpine instead of debian-base:bookworm: the Debian base carries HIGH / CRITICAL CVEs without fixes (zlib, gzip,
+# systemd, acl, ncurses, perl). The binary is static; the image needs only fusermount3 (fuse3), mount / umount for
+# the bind mounts of k8s.io/mount-utils (busybox), CA certificates and time zones.
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 WORKDIR /
 
-# Install required dependencies
-RUN apt-get update && apt upgrade -y && clean-install ca-certificates fuse3 tzdata && \
-    rm -rf /var/cache/apt/* /tmp/*
+# Install required dependencies (upgrade: fixes published after the base image)
+RUN apk upgrade --no-cache && apk add --no-cache ca-certificates fuse3 tzdata
 
 # Enable allow_other for FUSE mounts
 RUN printf '%s\n' \
