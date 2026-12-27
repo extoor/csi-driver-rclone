@@ -14,7 +14,7 @@
 
 # Build the manager binary
 # Go 1.27.5: fixes of net/http, mime/multipart and encoding/json (govulncheck)
-FROM golang:1.27.5-alpine3.25@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS builder
+FROM golang:1.27.5-alpine3.25@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 ARG TARGETOS
 ARG TARGETARCH
 ARG RCLONE_BACKEND_MODE=all
@@ -57,7 +57,7 @@ RUN RCLONE_VERSION=$(grep "github.com/rclone/rclone" go.mod | awk '{print $2}' |
 # Alpine instead of debian-base:bookworm: the Debian base carries HIGH / CRITICAL CVEs without fixes (zlib, gzip,
 # systemd, acl, ncurses, perl). The binary is static; the image needs only fusermount3 (fuse3), mount / umount for
 # the bind mounts of k8s.io/mount-utils (busybox), CA certificates and time zones.
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 WORKDIR /
 
 # Install required dependencies (upgrade: fixes published after the base image)
