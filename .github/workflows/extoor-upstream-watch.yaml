@@ -18,7 +18,7 @@ env:
   FIX_PR: '120'
   # the upstream release our image is built from, and our image (update both after a rebuild)
   BASE_TAG: v0.5.1
-  OUR_IMAGE: ghcr.io/extoor/csi-driver-rclone:v0.5.1-metrics-lock-r2
+  OUR_IMAGE: ghcr.io/extoor/csi-driver-rclone:v0.5.1-metrics-lock-r3
 
 jobs:
   upstream:
